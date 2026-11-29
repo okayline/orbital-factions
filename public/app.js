@@ -208,21 +208,18 @@ function drawSky() {
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
 
-  // a tap's bolt, from the bottom of the screen to the crosshair
+  // a tap's bolt, from the bottom-right corner to the crosshair
   ctx.strokeStyle = "#ffd9a0";
   ctx.lineWidth = 2;
   ctx.lineCap = "round";
   for (const b of bolts) {
     const p = (now - b.t0) / FLY_MS;
-    if (p >= 1.3) continue;
     const head = Math.min(1, p);
     const tail = Math.max(0, p - 0.35);
     if (tail >= 1) continue;
-    const y0 = h - (h / 2) * tail;
-    const y1 = h - (h / 2) * head;
     ctx.beginPath();
-    ctx.moveTo(w / 2, y0);
-    ctx.lineTo(w / 2, y1);
+    ctx.moveTo(w - (w / 2) * tail, h - (h / 2) * tail);
+    ctx.lineTo(w - (w / 2) * head, h - (h / 2) * head);
     ctx.stroke();
   }
 
