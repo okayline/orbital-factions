@@ -46,6 +46,61 @@ async function orbits(env, ctx) {
   });
 }
 
+const MAX_IDS = 400;       // satellites in one paint request
+const MAX_BODY = 8000;     // bytes in one paint request
+
+// The satellite numbers in the catalog, kept until the catalog copy is replaced.
+let known = null;
+async function knownIds(env) {
+  const meta = await readMeta(env);
+  if (known && known.at === meta.fetchedAt) return known.ids;
+  const text = await env.ORBITS.get("orbits");
+  if (!text) return null;
+  const ids = new Set();
+  for (const line of text.split("\n")) {
+    if (line.startsWith("1 ")) {
+      const n = parseInt(line.slice(2, 7), 10);
+      if (n > 0) ids.add(n);
+    }
+  }
+  known = { at: meta.fetchedAt, ids };
+  return ids;
+}
+
+const json = (body, status = 200, extra = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...extra } });
+
+// Paint: the phone sends the satellite numbers and the faction, nothing else.
+async function paintPost(request, env) {
+  const raw = await request.text();
+  if (raw.length > MAX_BODY) return json({ error: "too big" }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return json({ error: "not json" }, 400); }
+  const faction = body && body.faction;
+  const ids = body && body.ids;
+  if (!Number.isInteger(faction) || faction < 0 || faction > 2) return json({ error: "faction must be 0, 1 or 2" }, 400);
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_IDS) return json({ error: "ids must be 1 to " + MAX_IDS + " numbers" }, 400);
+  if (!ids.every((n) => Number.isInteger(n) && n > 0)) return json({ error: "ids must be whole numbers" }, 400);
+  const catalog = await knownIds(env);
+  if (!catalog) return json({ error: "no orbit data yet" }, 503, { "retry-after": "60" });
+  const wanted = [...new Set(ids)].filter((n) => catalog.has(n));
+  if (wanted.length === 0) return json({ ok: true, changed: 0, ignored: ids.length });
+  const now = Date.now();
+  // Only a change of faction writes a row, which keeps the daily write count low.
+  const sql = "INSERT INTO paint (sat, faction, at) VALUES (?1, ?2, ?3) ON CONFLICT(sat) DO UPDATE SET faction = excluded.faction, at = excluded.at WHERE paint.faction != excluded.faction";
+  const results = await env.PAINT.batch(wanted.map((n) => env.PAINT.prepare(sql).bind(n, faction, now)));
+  const changed = results.reduce((sum, r) => sum + ((r.meta && r.meta.changes) || 0), 0);
+  return json({ ok: true, changed, ignored: ids.length - wanted.length });
+}
+
+// The whole world's paint, grouped by faction: { f: [[red satellites], [blue], [green]] }
+async function paintGet(env) {
+  const rows = (await env.PAINT.prepare("SELECT sat, faction FROM paint").all()).results;
+  const f = [[], [], []];
+  for (const r of rows) f[r.faction].push(r.sat);
+  return json({ f }, 200, { "cache-control": "public, max-age=10" });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -55,6 +110,11 @@ export default {
       });
     }
     if (url.pathname === "/api/orbits") return orbits(env, ctx);
+    if (url.pathname === "/api/paint") {
+      if (request.method === "POST") return paintPost(request, env);
+      if (request.method === "GET") return paintGet(env);
+      return json({ error: "use GET or POST" }, 405, { allow: "GET, POST" });
+    }
     return env.ASSETS.fetch(request);
   },
 };

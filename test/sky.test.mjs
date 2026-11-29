@@ -111,4 +111,5 @@ test("orbits sort by how long a lap takes: low, mid and geostationary", () => {
   );
   assert.deepEqual(list.map((e) => e.cls), ["low", "mid", "geo", "mid"]);
   assert.equal(orbitClass(list[2].rec), "geo");
+  assert.deepEqual(list.map((e) => e.id), [25544, 25544, 25544, 25544]);
 });

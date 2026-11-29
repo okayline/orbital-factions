@@ -45,7 +45,13 @@ let bolts = [];       // taps still animating: { t0, star (the hit star or null)
 let seen = false;     // the circle and line are showing for the current press
 let shotNew = 0;      // of those, how many were not painted before
 let faction = null;   // the faction picked this visit (index into FACTIONS), kept only in memory
-let painted = new Map();   // satellite number -> the faction that painted it, since this page opened (kept only in memory)
+let painted = new Map();   // satellite number -> faction, painted here and not yet confirmed by the server
+let world = new Map();     // satellite number -> faction, everyone's paint as the server last told us
+let outbox = new Set();    // satellite numbers painted here that the server has not heard about yet
+let mine = new Set();      // satellites this visit painted (for the count)
+let sending = false;
+let worldNote = "";        // how the shared paint is doing
+let shotTaken = 0;         // of the hits, how many were another faction's
 
 function onOrientation(e) {
   if (e.alpha === null || e.beta === null || e.gamma === null) return;
@@ -103,6 +109,7 @@ function startShot() {
   seen = false;
   shotHit = new Set();
   shotNew = 0;
+  shotTaken = 0;
   fire.textContent = "Firing...";
 }
 
@@ -112,10 +119,52 @@ function endShot() {
   fire.textContent = "Hold to fire";
 }
 
+const ownerOf = (id) => painted.get(id) ?? world.get(id);
+
 function take(s) {
   if (shotHit.has(s.i)) return;
   shotHit.add(s.i);
-  if (painted.get(s.i) !== faction) { painted.set(s.i, faction); shotNew++; }
+  const prev = ownerOf(s.id);
+  if (prev === faction) return;
+  if (prev === undefined) shotNew++; else shotTaken++;
+  painted.set(s.id, faction);
+  outbox.add(s.id);
+  mine.add(s.id);
+}
+
+// Tell the server what was painted: the satellite numbers and the faction, nothing else.
+async function flush() {
+  if (sending || outbox.size === 0 || faction === null) return;
+  sending = true;
+  const ids = [...outbox].slice(0, 400);
+  try {
+    const res = await fetch("/api/paint", { method: "POST", body: JSON.stringify({ faction, ids }) });
+    if (!res.ok) throw new Error("paint: " + res.status);
+    for (const id of ids) {
+      outbox.delete(id);
+      world.set(id, faction);
+      if (painted.get(id) === faction) painted.delete(id);
+    }
+    worldNote = "";
+  } catch (err) {
+    worldNote = "shared paint: not sent yet (" + String((err && err.message) || err) + "), will retry";
+  }
+  sending = false;
+}
+
+// Everyone's paint, as the server has it.
+async function pollWorld() {
+  try {
+    const res = await fetch("/api/paint");
+    if (!res.ok) throw new Error("paint: " + res.status);
+    const d = await res.json();
+    const next = new Map();
+    d.f.forEach((list, f) => { for (const id of list) next.set(id, f); });
+    world = next;
+    worldNote = "";
+  } catch (err) {
+    worldNote = "shared paint: not reachable (" + String((err && err.message) || err) + ")";
+  }
 }
 
 // One pixel of the screen, as an angle: how close a tap must be to a star's dot.
@@ -134,8 +183,9 @@ function shoot() {
     startAim = aim;
     trail.push(aim);
     const s = nearestInBeam(sky.visible, aim, pixelDeg());
+    const prev = s ? ownerOf(s.id) : undefined;
     if (s) take(s);
-    bolts.push({ t0: performance.now(), star: s });
+    bolts.push({ t0: performance.now(), star: s, prev });
     return;
   }
   if (dot(aim, trail[trail.length - 1]) < Math.cos((0.3 * Math.PI) / 180)) trail.push(aim);
@@ -219,7 +269,7 @@ function drawSky() {
     if (x < -4 || x > w + 4 || y < -4 || y > h + 4) continue;
     const b = bolts.find((q) => q.star && q.star.i === s.i);
     const arrived = !b || now - b.t0 >= HIT_MS;
-    const owner = arrived ? painted.get(s.i) : undefined;
+    const owner = !b || arrived ? ownerOf(s.id) : b.prev;   // while the bolt flies, the star still shows who held it before
     if (owner !== undefined && b) {
       // the hit star lights up, then settles to its faction color
       const age = (now - b.t0 - HIT_MS) / GLOW_MS;
@@ -312,7 +362,12 @@ function draw() {
       lines.push("nearest the center: " + nearest.s.name + "   (bearing " + f(nearest.s.az) + "°, height " + f(nearest.s.el) + "°, " + f(nearest.off) + "° off center)");
     }
     lines.push("", "BEAM (" + BEAM_DEG + "° wide)   faction: " + FACTIONS[faction].name);
-    lines.push("this shot: " + shotHit.size + " hit, " + shotNew + " newly painted   |   painted so far: " + painted.size);
+    lines.push("this shot: " + shotHit.size + " hit, " + shotNew + " new, " + shotTaken + " taken from others   |   painted this visit: " + mine.size);
+    const held = [0, 0, 0];
+    for (const [id, f] of world) if (!painted.has(id)) held[f]++;
+    for (const f of painted.values()) held[f]++;
+    lines.push("holding: " + FACTIONS.map((f, i) => f.name + " " + held[i]).join(", "));
+    if (worldNote) lines.push(worldNote);
     if (sky.watched) {
       const w = sky.watched;
       lines.push("ISS: bearing " + f(w.az) + "°, height " + f(w.el) + "°, " + Math.round(w.range) + " km away" + (w.el > 0 ? " (above the horizon)" : " (below the horizon)"));
@@ -320,7 +375,7 @@ function draw() {
       lines.push("ISS: not in the list");
     }
   }
-  lines.push("", "Your location, direction and faction stay on this page and are not saved.");
+  lines.push("", "Your location, direction and faction stay on this page and are not saved. Painting sends only satellite numbers and your faction.");
   out.textContent = lines.join("\n");
 }
 
@@ -353,6 +408,9 @@ async function start(i) {
   draw();
   setInterval(draw, 200);
   setInterval(refresh, 1000);
+  setInterval(flush, 2000);
+  setInterval(pollWorld, 15000);
+  pollWorld();
   requestAnimationFrame(frame);
   await loadCatalog();
   refresh();

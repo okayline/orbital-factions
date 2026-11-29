@@ -10,3 +10,8 @@ run_worker_first = true
 [[kv_namespaces]]
 binding = "ORBITS"
 id = "08b58fb38ff84af6bfb28cec36e56308"
+
+[[d1_databases]]
+binding = "PAINT"
+database_name = "orbital-factions-paint"
+database_id = "56c3a82f-248f-45a8-b7f2-e8bb68c7c03b"

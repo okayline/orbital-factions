@@ -23,7 +23,7 @@ export function parseCatalog(text) {
     if (l1.startsWith("1 ") && l2.startsWith("2 ")) {
       try {
         const rec = twoline2satrec(l1.trimEnd(), l2.trimEnd());
-        out.push({ name: lines[i].trim(), rec, cls: orbitClass(rec) });
+        out.push({ name: lines[i].trim(), rec, cls: orbitClass(rec), id: Number(rec.satnum) });
       } catch (e) {
         // a bad entry is skipped
       }
@@ -55,7 +55,7 @@ export function lookAll(entries, date, latDeg, lonDeg, watchName) {
     const isWatched = watchName !== undefined && e.name === watchName;
     if (el > 0 || isWatched) {
       const az = (radiansToDegrees(look.azimuth) + 360) % 360;
-      const item = { i, name: e.name, cls: e.cls, az, el, range: look.rangeSat, dir: direction(az, el) };
+      const item = { i, name: e.name, cls: e.cls, id: e.id, az, el, range: look.rangeSat, dir: direction(az, el) };
       if (el > 0) visible.push(item);
       if (isWatched) watched = item;
     }

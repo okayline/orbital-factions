@@ -1,0 +1,4 @@
+land.json: the world's land outline for the map page.
+Source: Natural Earth, ne_110m_land (public domain, https://www.naturalearthdata.com/about/terms-of-use/).
+Format: a list of rings; each ring is a flat list [lon, lat, lon, lat, ...] in tenths of a degree.
+Holes (such as inland seas) are rings too; draw all rings with the even-odd rule.

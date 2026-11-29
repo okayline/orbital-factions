@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbital Factions: world map</title>
+<style>
+  html { height: 100%; }
+  body {
+    box-sizing: border-box;
+    min-height: 100%;
+    margin: 0;
+    padding: 1.5rem 1rem;
+    background: #05070d;
+    color: #cfe3ff;
+    font-family: system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    text-align: center;
+  }
+  h1 { font-size: 1.6rem; margin: 0; }
+  p { margin: 0; opacity: 0.75; }
+  a { color: #9fd0ff; }
+  canvas {
+    width: 100%;
+    max-width: 60rem;
+    aspect-ratio: 2 / 1;
+    background: #07101c;
+    border-radius: 0.5rem;
+  }
+  pre {
+    margin: 0;
+    max-width: 60rem;
+    text-align: left;
+    white-space: pre-wrap;
+    font: 0.9rem/1.45 ui-monospace, Menlo, Consolas, monospace;
+  }
+  footer { font-size: 0.75rem; opacity: 0.5; }
+</style>
+</head>
+<body>
+  <h1>Orbital Factions: world map</h1>
+  <p>Each dot is a painted satellite, where it is right now.</p>
+  <canvas id="map"></canvas>
+  <pre id="info"></pre>
+  <p><a href="/">Back to the sky</a></p>
+<script type="module" src="/map.js"></script>
+<script type="module" src="/footer.js"></script>
+</body>
+</html>
