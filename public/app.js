@@ -8,7 +8,7 @@ const canvas = document.getElementById("sky");
 const out = document.getElementById("out");
 const fire = document.getElementById("fire");
 
-const BEAM_DEG = 10;    // full width of the cone
+const BEAM_DEG = 3;     // full width of the cone
 
 fetch("/api/ping")
   .then((r) => r.json())
