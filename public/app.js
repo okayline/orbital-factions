@@ -9,6 +9,7 @@ const out = document.getElementById("out");
 const fire = document.getElementById("fire");
 
 const BEAM_DEG = 2;     // full width of the cone
+const SHOW_DEG = 1.5;   // aim moving this much during a press shows the circle and line (sweep settings are unchanged)
 const TAP_DEG = 3;      // aim moving less than this during a press is a tap: one star only
 
 fetch("/api/ping")
@@ -32,6 +33,7 @@ let trail = [];       // the path of the current press
 let shotHit = new Set();   // satellites the current or last press touched
 let startAim = null;  // where the current press began
 let moved = false;    // the aim has moved past TAP_DEG, so this press is a sweep
+let seen = false;     // the circle and line are showing for the current press
 let shotNew = 0;      // of those, how many were not painted before
 let painted = new Set();   // every satellite painted since this page opened (kept only in memory)
 
@@ -88,6 +90,7 @@ function startShot() {
   trail = [];
   startAim = null;
   moved = false;
+  seen = false;
   shotHit = new Set();
   shotNew = 0;
   fire.textContent = "Firing...";
@@ -125,6 +128,7 @@ function shoot() {
     return;
   }
   if (dot(aim, trail[trail.length - 1]) < Math.cos((0.3 * Math.PI) / 180)) trail.push(aim);
+  if (!seen && dot(aim, startAim) < Math.cos((SHOW_DEG * Math.PI) / 180)) seen = true;
   if (!moved) {
     if (dot(aim, startAim) >= Math.cos((TAP_DEG * Math.PI) / 180)) return;
     // Enough motion: this is a sweep. Count the path walked so far too.
@@ -154,12 +158,12 @@ function drawSky() {
   let best = null;
   let bestDepth = 0;
   // every line the beam has swept, fixed to the sky
-  if (strokes.length) {
+  if (strokes.length || (firing && seen)) {
     ctx.strokeStyle = "#593c15"; // solid, so lines that cross make one flat area
     ctx.lineWidth = 2 * focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    for (const line of strokes) {
+    for (const line of (firing && seen && !moved ? [...strokes, trail] : strokes)) {
       ctx.beginPath();
       let open = false;
       for (const v of line) {
@@ -188,8 +192,8 @@ function drawSky() {
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
 
-  // the beam circle, only while sweeping (not on a tap)
-  if (firing && moved) {
+  // the beam circle, once the press has moved enough to look like a sweep
+  if (firing && seen) {
     ctx.strokeStyle = "rgba(255,170,60,0.9)";
     ctx.lineWidth = 1;
     ctx.beginPath();
