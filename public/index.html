@@ -31,6 +31,13 @@
     border: 0;
     border-radius: 0.5rem;
   }
+  canvas {
+    width: 100%;
+    max-width: 24rem;
+    height: 50vh;
+    background: #000;
+    border-radius: 0.5rem;
+  }
   pre {
     margin: 0;
     max-width: 24rem;
@@ -44,106 +51,8 @@
   <h1>Orbital Factions</h1>
   <p id="status">Checking the Worker...</p>
   <button id="start" type="button">Start sensors</button>
+  <canvas id="sky" hidden></canvas>
   <pre id="out"></pre>
-<script src="/pointing.js"></script>
-<script>
-(function () {
-  var P = window.Pointing;
-  var ping = document.getElementById("status");
-  var button = document.getElementById("start");
-  var out = document.getElementById("out");
-
-  fetch("/api/ping")
-    .then(function (r) { return r.json(); })
-    .then(function (d) { ping.textContent = d.ok ? "Worker: ok" : "Worker: unexpected answer"; })
-    .catch(function () { ping.textContent = "Worker: not reachable"; });
-
-  var last = null;     // newest orientation reading
-  var pos = null;      // newest location
-  var posError = "";
-  var oriError = "";
-  var recent = [];     // bearing and height readings from the last 3 seconds
-  var stamps = [];     // when readings arrived, last second
-
-  function onOrientation(e) {
-    if (e.alpha === null || e.beta === null || e.gamma === null) return;
-    var alpha = e.alpha;
-    var kind;
-    if (typeof e.webkitCompassHeading === "number") {
-      alpha = (360 - e.webkitCompassHeading) % 360;
-      kind = "iPhone compass";
-    } else if (e.absolute || e.type === "deviceorientationabsolute") {
-      kind = "compass";
-    } else {
-      kind = "no compass (bearing is relative)";
-    }
-    var p = P.pointing(alpha, e.beta, e.gamma);
-    var now = Date.now();
-    last = {
-      alpha: e.alpha, beta: e.beta, gamma: e.gamma,
-      kind: kind, acc: e.webkitCompassAccuracy, az: p.az, el: p.el,
-    };
-    recent.push({ t: now, az: p.az, el: p.el });
-    while (recent.length && now - recent[0].t > 3000) recent.shift();
-    stamps.push(now);
-    while (stamps.length && now - stamps[0] > 1000) stamps.shift();
-  }
-
-  function f(n) { return (Math.abs(n) < 0.05 ? 0 : n).toFixed(1); }
-
-  function draw() {
-    var lines = ["LOCATION"];
-    lines.push(pos
-      ? "lat " + pos.lat.toFixed(4) + "  lon " + pos.lon.toFixed(4) + "  (within " + Math.round(pos.acc) + " m)"
-      : (posError || "waiting for location..."));
-    lines.push("", "ORIENTATION");
-    if (!last) {
-      lines.push(oriError || "waiting for orientation... (nothing yet may mean this browser has no sensor)");
-    } else {
-      lines.push("alpha " + f(last.alpha) + "  beta " + f(last.beta) + "  gamma " + f(last.gamma));
-      lines.push("source: " + last.kind + (typeof last.acc === "number" ? " (within " + f(last.acc) + "°)" : ""));
-      lines.push("", "POINTING (back of the phone)");
-      lines.push("bearing " + f(last.az) + "°   height " + f(last.el) + "°");
-      lines.push("", "WOBBLE (last 3 seconds)");
-      var bearings = recent.map(function (r) { return r.az; });
-      var heights = recent.map(function (r) { return r.el; });
-      lines.push("bearing ±" + f(P.bearingSpread(bearings)) + "°   height ±" + f(P.spread(heights)) + "°   (" + stamps.length + " readings/s)");
-      if (last.el > 80) lines.push("", "Nearly straight up: the bearing jumps around here, the height is fine.");
-      lines.push("", "Hold still, aim at one spot, and read the wobble.");
-    }
-    lines.push("", "Nothing on this page is sent anywhere or saved.");
-    out.textContent = lines.join("\n");
-  }
-
-  button.addEventListener("click", async function () {
-    button.hidden = true;
-    try {
-      var Ev = window.DeviceOrientationEvent;
-      if (Ev && typeof Ev.requestPermission === "function") {
-        var answer = await Ev.requestPermission();
-        if (answer !== "granted") throw new Error("orientation permission: " + answer);
-        window.addEventListener("deviceorientation", onOrientation);
-      } else if ("ondeviceorientationabsolute" in window) {
-        window.addEventListener("deviceorientationabsolute", onOrientation);
-      } else {
-        window.addEventListener("deviceorientation", onOrientation);
-      }
-    } catch (err) {
-      oriError = String((err && err.message) || err);
-    }
-    if (navigator.geolocation) {
-      navigator.geolocation.watchPosition(
-        function (p) { pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }; },
-        function (err) { posError = "location: " + err.message; },
-        { enableHighAccuracy: true }
-      );
-    } else {
-      posError = "this browser has no location";
-    }
-    draw();
-    setInterval(draw, 200);
-  });
-})();
-</script>
+<script type="module" src="/app.js"></script>
 </body>
 </html>
