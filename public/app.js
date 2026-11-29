@@ -10,6 +10,8 @@ const fire = document.getElementById("fire");
 
 const BEAM_DEG = 2;     // full width of the cone
 const SHOW_DEG = 1.5;   // aim moving this much during a press shows the circle and line (sweep settings are unchanged)
+const FLY_MS = 250;     // a tap's bolt takes this long to reach the crosshair
+const GLOW_MS = 450;    // a hit star glows this long after the bolt arrives
 const TAP_DEG = 3;      // aim moving less than this during a press is a tap: one star only
 
 fetch("/api/ping")
@@ -33,6 +35,7 @@ let trail = [];       // the path of the current press
 let shotHit = new Set();   // satellites the current or last press touched
 let startAim = null;  // where the current press began
 let moved = false;    // the aim has moved past TAP_DEG, so this press is a sweep
+let bolts = [];       // taps still animating: { t0, star (the hit star or null) }
 let seen = false;     // the circle and line are showing for the current press
 let shotNew = 0;      // of those, how many were not painted before
 let painted = new Set();   // every satellite painted since this page opened (kept only in memory)
@@ -125,6 +128,7 @@ function shoot() {
     trail.push(aim);
     const s = nearestInBeam(sky.visible, aim, pixelDeg());
     if (s) take(s);
+    bolts.push({ t0: performance.now(), star: s });
     return;
   }
   if (dot(aim, trail[trail.length - 1]) < Math.cos((0.3 * Math.PI) / 180)) trail.push(aim);
@@ -153,6 +157,8 @@ function drawSky() {
   ctx.fillRect(0, 0, w, h);
   nearest = null;
   if (!last) return;
+  const now = performance.now();
+  bolts = bolts.filter((b) => now - b.t0 < FLY_MS + GLOW_MS);
 
   const focal = (h / 2) / Math.tan((30 * Math.PI) / 180); // 60 degrees top to bottom
   let best = null;
@@ -182,7 +188,17 @@ function drawSky() {
     const x = w / 2 + p.x;
     const y = h / 2 - p.y;
     if (x < -4 || x > w + 4 || y < -4 || y > h + 4) continue;
-    if (painted.has(s.i)) {
+    const b = bolts.find((q) => q.star && q.star.i === s.i);
+    const arrived = !b || now - b.t0 >= FLY_MS;
+    if (painted.has(s.i) && arrived) {
+      if (b) {
+        // the hit star lights up, then settles to orange
+        const age = (now - b.t0 - FLY_MS) / GLOW_MS;
+        ctx.fillStyle = "rgba(255,225,160," + (0.9 * (1 - age)).toFixed(2) + ")";
+        ctx.beginPath();
+        ctx.arc(x, y, 3 + 9 * age, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = "#ffa83c";
       ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
     } else {
@@ -191,6 +207,24 @@ function drawSky() {
     }
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
+
+  // a tap's bolt, from the bottom of the screen to the crosshair
+  ctx.strokeStyle = "#ffd9a0";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  for (const b of bolts) {
+    const p = (now - b.t0) / FLY_MS;
+    if (p >= 1.3) continue;
+    const head = Math.min(1, p);
+    const tail = Math.max(0, p - 0.35);
+    if (tail >= 1) continue;
+    const y0 = h - (h / 2) * tail;
+    const y1 = h - (h / 2) * head;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, y0);
+    ctx.lineTo(w / 2, y1);
+    ctx.stroke();
+  }
 
   // the beam circle, once the press has moved enough to look like a sweep
   if (firing && seen) {
