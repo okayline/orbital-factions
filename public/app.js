@@ -8,7 +8,7 @@ const canvas = document.getElementById("sky");
 const out = document.getElementById("out");
 const fire = document.getElementById("fire");
 
-const BEAM_DEG = 3;     // full width of the cone
+const BEAM_DEG = 2;     // full width of the cone
 const TAP_DEG = 1;      // aim moving less than this during a press is a tap: one star only
 
 fetch("/api/ping")
@@ -27,7 +27,8 @@ let catalogNote = "";
 let sky = { visible: [], total: 0, watched: null, ms: 0 };
 let nearest = null;   // the dot closest to the middle of the screen
 let firing = false;   // the button is held
-let trail = [];       // where the beam pointed during the current press (world vectors)
+let strokes = [];     // the path of every press this visit (world vectors), kept until the page closes
+let trail = [];       // the path of the current press
 let shotHit = new Set();   // satellites the current or last press touched
 let startAim = null;  // where the current press began
 let moved = false;    // the aim has moved past TAP_DEG, so this press is a sweep
@@ -85,6 +86,7 @@ function refresh() {
 function startShot() {
   firing = true;
   trail = [];
+  strokes.push(trail);
   startAim = null;
   moved = false;
   shotHit = new Set();
@@ -120,7 +122,8 @@ function shoot() {
     if (d >= Math.cos((TAP_DEG * Math.PI) / 180)) return;
     moved = true;
   }
-  trail.push(aim);
+  const prev = trail[trail.length - 1];
+  if (aim[0] * prev[0] + aim[1] * prev[1] + aim[2] * prev[2] < Math.cos((0.3 * Math.PI) / 180)) trail.push(aim);
   for (const s of inBeam(sky.visible, aim, BEAM_DEG / 2)) take(s);
 }
 
@@ -142,20 +145,23 @@ function drawSky() {
   const focal = (h / 2) / Math.tan((30 * Math.PI) / 180); // 60 degrees top to bottom
   let best = null;
   let bestDepth = 0;
-  // the line the beam has swept this press, fixed to the sky
-  if (trail.length) {
+  // every line the beam has swept, fixed to the sky
+  if (strokes.length) {
     ctx.strokeStyle = "rgba(255,170,60,0.35)";
     ctx.lineWidth = 2 * focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.beginPath();
-    let open = false;
-    for (const v of trail) {
-      const p = toScreen(worldToDevice(v[0], v[1], v[2], last.a, last.beta, last.gamma), focal);
-      if (!p) { open = false; continue; }
-      if (open) ctx.lineTo(w / 2 + p.x, h / 2 - p.y); else { ctx.moveTo(w / 2 + p.x, h / 2 - p.y); open = true; }
+    for (const line of strokes) {
+      if (line.length < 2) continue;
+      ctx.beginPath();
+      let open = false;
+      for (const v of line) {
+        const p = toScreen(worldToDevice(v[0], v[1], v[2], last.a, last.beta, last.gamma), focal);
+        if (!p) { open = false; continue; }
+        if (open) ctx.lineTo(w / 2 + p.x, h / 2 - p.y); else { ctx.moveTo(w / 2 + p.x, h / 2 - p.y); open = true; }
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
   }
   for (const s of sky.visible) {
     const d = worldToDevice(s.dir[0], s.dir[1], s.dir[2], last.a, last.beta, last.gamma);
