@@ -9,7 +9,7 @@ const out = document.getElementById("out");
 const fire = document.getElementById("fire");
 
 const BEAM_DEG = 2;     // full width of the cone
-const TAP_DEG = 1;      // aim moving less than this during a press is a tap: one star only
+const TAP_DEG = 3;      // aim moving less than this during a press is a tap: one star only
 
 fetch("/api/ping")
   .then((r) => r.json())
@@ -86,7 +86,6 @@ function refresh() {
 function startShot() {
   firing = true;
   trail = [];
-  strokes.push(trail);
   startAim = null;
   moved = false;
   shotHit = new Set();
@@ -106,24 +105,33 @@ function take(s) {
   if (!painted.has(s.i)) { painted.add(s.i); shotNew++; }
 }
 
+// One pixel of the screen, as an angle: how close a tap must be to a star's dot.
+function pixelDeg() {
+  const focal = (canvas.clientHeight / 2) / Math.tan((30 * Math.PI) / 180);
+  return (Math.atan(1 / focal) * 180) / Math.PI;
+}
+
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
 function shoot() {
   if (!firing || !last) return;
   const aim = direction(last.az, last.el);
   if (!startAim) {
-    // First moment of the press: paint only the star nearest the center.
+    // First moment of the press: paint only the star within one pixel of the center.
     startAim = aim;
     trail.push(aim);
-    const s = nearestInBeam(sky.visible, aim, BEAM_DEG / 2);
+    const s = nearestInBeam(sky.visible, aim, pixelDeg());
     if (s) take(s);
     return;
   }
+  if (dot(aim, trail[trail.length - 1]) < Math.cos((0.3 * Math.PI) / 180)) trail.push(aim);
   if (!moved) {
-    const d = aim[0] * startAim[0] + aim[1] * startAim[1] + aim[2] * startAim[2];
-    if (d >= Math.cos((TAP_DEG * Math.PI) / 180)) return;
+    if (dot(aim, startAim) >= Math.cos((TAP_DEG * Math.PI) / 180)) return;
+    // Enough motion: this is a sweep. Count the path walked so far too.
     moved = true;
+    strokes.push(trail);
+    for (const v of trail) for (const s of inBeam(sky.visible, v, BEAM_DEG / 2)) take(s);
   }
-  const prev = trail[trail.length - 1];
-  if (aim[0] * prev[0] + aim[1] * prev[1] + aim[2] * prev[2] < Math.cos((0.3 * Math.PI) / 180)) trail.push(aim);
   for (const s of inBeam(sky.visible, aim, BEAM_DEG / 2)) take(s);
 }
 
@@ -147,12 +155,11 @@ function drawSky() {
   let bestDepth = 0;
   // every line the beam has swept, fixed to the sky
   if (strokes.length) {
-    ctx.strokeStyle = "rgba(255,170,60,0.35)";
+    ctx.strokeStyle = "#593c15"; // solid, so lines that cross make one flat area
     ctx.lineWidth = 2 * focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     for (const line of strokes) {
-      if (line.length < 2) continue;
       ctx.beginPath();
       let open = false;
       for (const v of line) {
