@@ -175,8 +175,8 @@ function drawSky() {
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
 
-  // the beam circle, only while the button is held
-  if (firing) {
+  // the beam circle, only while sweeping (not on a tap)
+  if (firing && moved) {
     ctx.strokeStyle = "rgba(255,170,60,0.9)";
     ctx.lineWidth = 1;
     ctx.beginPath();
