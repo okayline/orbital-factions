@@ -33,7 +33,8 @@ export function lookAll(entries, date, latDeg, lonDeg, watchName) {
   const visible = [];
   let watched = null;
   let failed = 0;
-  for (const e of entries) {
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
     const pv = propagate(e.rec, date);
     if (!pv || !pv.position || typeof pv.position === "boolean") {
       failed++;
@@ -44,10 +45,23 @@ export function lookAll(entries, date, latDeg, lonDeg, watchName) {
     const isWatched = watchName !== undefined && e.name === watchName;
     if (el > 0 || isWatched) {
       const az = (radiansToDegrees(look.azimuth) + 360) % 360;
-      const item = { name: e.name, az, el, range: look.rangeSat, dir: direction(az, el) };
+      const item = { i, name: e.name, az, el, range: look.rangeSat, dir: direction(az, el) };
       if (el > 0) visible.push(item);
       if (isWatched) watched = item;
     }
   }
   return { visible, watched, total: entries.length, failed };
+}
+
+// The satellites inside a cone around `aim` (a world vector), halfDeg wide on each side.
+export function inBeam(visible, aim, halfDeg) {
+  const c = Math.cos((halfDeg * Math.PI) / 180);
+  return visible.filter((s) => s.dir[0] * aim[0] + s.dir[1] * aim[1] + s.dir[2] * aim[2] >= c);
+}
+
+// Every satellite the cone touches along a path of aim vectors, as a set of their `i`.
+export function sweep(visible, aims, halfDeg) {
+  const hit = new Set();
+  for (const aim of aims) for (const s of inBeam(visible, aim, halfDeg)) hit.add(s.i);
+  return hit;
 }

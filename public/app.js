@@ -1,10 +1,14 @@
 import { pointing, bearingSpread, spread, worldToDevice, toScreen } from "./pointing.js";
-import { parseCatalog, lookAll } from "./sky.js";
+import { parseCatalog, lookAll, inBeam } from "./sky.js";
+import { direction } from "./pointing.js";
 
 const ping = document.getElementById("status");
 const button = document.getElementById("start");
 const canvas = document.getElementById("sky");
 const out = document.getElementById("out");
+const fire = document.getElementById("fire");
+
+const BEAM_DEG = 10;    // full width of the cone
 
 fetch("/api/ping")
   .then((r) => r.json())
@@ -21,6 +25,11 @@ let catalog = null;   // every satellite's orbit
 let catalogNote = "";
 let sky = { visible: [], total: 0, watched: null, ms: 0 };
 let nearest = null;   // the dot closest to the middle of the screen
+let firing = false;   // the button is held
+let trail = [];       // where the beam pointed during the current press (world vectors)
+let shotHit = new Set();   // satellites the current or last press touched
+let shotNew = 0;      // of those, how many were not painted before
+let painted = new Set();   // every satellite painted since this page opened (kept only in memory)
 
 function onOrientation(e) {
   if (e.alpha === null || e.beta === null || e.gamma === null) return;
@@ -70,6 +79,32 @@ function refresh() {
   sky = { visible: r.visible, total: r.total, watched: r.watched, ms: performance.now() - t0 };
 }
 
+function startShot() {
+  firing = true;
+  trail = [];
+  shotHit = new Set();
+  shotNew = 0;
+  fire.textContent = "Firing...";
+}
+
+function endShot() {
+  if (!firing) return;
+  firing = false;
+  fire.textContent = "Hold to fire";
+}
+
+function shoot() {
+  if (!firing || !last) return;
+  const aim = direction(last.az, last.el);
+  trail.push(aim);
+  for (const s of inBeam(sky.visible, aim, BEAM_DEG / 2)) {
+    if (!shotHit.has(s.i)) {
+      shotHit.add(s.i);
+      if (!painted.has(s.i)) { painted.add(s.i); shotNew++; }
+    }
+  }
+}
+
 function drawSky() {
   const ctx = canvas.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
@@ -88,7 +123,21 @@ function drawSky() {
   const focal = (h / 2) / Math.tan((30 * Math.PI) / 180); // 60 degrees top to bottom
   let best = null;
   let bestDepth = 0;
-  ctx.fillStyle = "#cfe3ff";
+  // the line the beam has swept this press, fixed to the sky
+  if (trail.length) {
+    ctx.strokeStyle = "rgba(255,170,60,0.35)";
+    ctx.lineWidth = 2 * focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    let open = false;
+    for (const v of trail) {
+      const p = toScreen(worldToDevice(v[0], v[1], v[2], last.a, last.beta, last.gamma), focal);
+      if (!p) { open = false; continue; }
+      if (open) ctx.lineTo(w / 2 + p.x, h / 2 - p.y); else { ctx.moveTo(w / 2 + p.x, h / 2 - p.y); open = true; }
+    }
+    ctx.stroke();
+  }
   for (const s of sky.visible) {
     const d = worldToDevice(s.dir[0], s.dir[1], s.dir[2], last.a, last.beta, last.gamma);
     if (-d[2] > bestDepth) { bestDepth = -d[2]; best = s; }
@@ -97,12 +146,24 @@ function drawSky() {
     const x = w / 2 + p.x;
     const y = h / 2 - p.y;
     if (x < -4 || x > w + 4 || y < -4 || y > h + 4) continue;
-    ctx.fillRect(x - 1.25, y - 1.25, 2.5, 2.5);
+    if (painted.has(s.i)) {
+      ctx.fillStyle = "#ffa83c";
+      ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+    } else {
+      ctx.fillStyle = "#cfe3ff";
+      ctx.fillRect(x - 1.25, y - 1.25, 2.5, 2.5);
+    }
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
 
-  ctx.strokeStyle = "rgba(159,208,255,0.6)";
+  // the beam: a circle as wide as the cone
+  ctx.strokeStyle = firing ? "rgba(255,170,60,0.9)" : "rgba(159,208,255,0.5)";
   ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180), 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(159,208,255,0.6)";
   ctx.beginPath();
   ctx.moveTo(w / 2 - 8, h / 2); ctx.lineTo(w / 2 + 8, h / 2);
   ctx.moveTo(w / 2, h / 2 - 8); ctx.lineTo(w / 2, h / 2 + 8);
@@ -110,6 +171,7 @@ function drawSky() {
 }
 
 function frame() {
+  shoot();
   drawSky();
   requestAnimationFrame(frame);
 }
@@ -138,6 +200,8 @@ function draw() {
     if (nearest) {
       lines.push("nearest the center: " + nearest.s.name + "   (bearing " + f(nearest.s.az) + "°, height " + f(nearest.s.el) + "°, " + f(nearest.off) + "° off center)");
     }
+    lines.push("", "BEAM (" + BEAM_DEG + "° wide)");
+    lines.push("this shot: " + shotHit.size + " hit, " + shotNew + " newly painted   |   painted so far: " + painted.size);
     if (sky.watched) {
       const w = sky.watched;
       lines.push("ISS: bearing " + f(w.az) + "°, height " + f(w.el) + "°, " + Math.round(w.range) + " km away" + (w.el > 0 ? " (above the horizon)" : " (below the horizon)"));
@@ -152,6 +216,7 @@ function draw() {
 button.addEventListener("click", async () => {
   button.hidden = true;
   canvas.hidden = false;
+  fire.hidden = false;
   try {
     const Ev = window.DeviceOrientationEvent;
     if (Ev && typeof Ev.requestPermission === "function") {
@@ -179,3 +244,8 @@ button.addEventListener("click", async () => {
   await loadCatalog();
   refresh();
 });
+
+fire.addEventListener("pointerdown", (e) => { fire.setPointerCapture(e.pointerId); startShot(); });
+fire.addEventListener("pointerup", endShot);
+fire.addEventListener("pointercancel", endShot);
+fire.addEventListener("contextmenu", (e) => e.preventDefault());

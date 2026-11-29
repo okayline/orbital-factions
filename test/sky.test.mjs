@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalog, lookAll } from "../public/sky.js";
+import { parseCatalog, lookAll, inBeam, sweep } from "../public/sky.js";
+import { direction } from "../public/pointing.js";
 import { propagate } from "../public/satellite/propagation.js";
 
 // CALSPHERE 1 and 2, as they came out of /api/orbits on Nov 28, 2026 (read off a screenshot).
@@ -61,4 +62,35 @@ test("one satellite cannot be high in the sky in two opposite places", () => {
   const here = lookAll(list, epoch, 0, 0, "CALSPHERE 1").watched;
   const opposite = lookAll(list, epoch, 0, 180, "CALSPHERE 1").watched;
   assert.ok(!(here.el > 30 && opposite.el > 30), "heights " + here.el + " and " + opposite.el);
+});
+
+const sat = (i, az, el) => ({ i, name: "S" + i, az, el, dir: direction(az, el) });
+
+test("the beam takes what is inside its half angle and nothing outside", () => {
+  const aim = direction(100, 40);
+  const list = [sat(1, 100, 40), sat(2, 100, 44.9), sat(3, 100, 45.1), sat(4, 280, 40), sat(5, 100, 5)];
+  assert.deepEqual(inBeam(list, aim, 5).map((s) => s.i), [1, 2]);
+});
+
+test("a sideways offset counts by true angle, not by bearing: near the top a big bearing gap is a small angle", () => {
+  const aim = direction(0, 88);
+  const list = [sat(1, 90, 88), sat(2, 180, 88), sat(3, 0, 70)];
+  assert.deepEqual(inBeam(list, aim, 5).map((s) => s.i), [1, 2]);
+});
+
+test("a sweep takes what the path touches and misses what it does not, and counts each once", () => {
+  const path = [];
+  for (let az = 0; az <= 90; az += 2) path.push(direction(az, 45)); // a line across the sky at height 45
+  const list = [sat(1, 45, 45), sat(2, 46, 45), sat(3, 45, 70), sat(4, 200, 45), sat(5, 10, 49)];
+  assert.deepEqual([...sweep(list, path, 5)].sort(), [1, 2, 5]);
+});
+
+test("an empty path or an empty sky hits nothing", () => {
+  assert.equal(sweep([sat(1, 0, 45)], [], 5).size, 0);
+  assert.equal(sweep([], [direction(0, 45)], 5).size, 0);
+});
+
+test("every listed satellite carries its place in the list", () => {
+  const r = lookAll(parseCatalog(catalog), epoch, 21.3069, -157.8583, "CALSPHERE 2");
+  for (const s of [...r.visible, r.watched]) assert.ok(s.i === 0 || s.i === 1, "index " + s.i);
 });
