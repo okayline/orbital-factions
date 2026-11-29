@@ -11,7 +11,9 @@ const fire = document.getElementById("fire");
 const BEAM_DEG = 2;     // full width of the cone
 const SHOW_DEG = 1.5;   // aim moving this much during a press shows the circle and line (sweep settings are unchanged)
 const FLY_MS = 250;     // a tap's bolt takes this long to reach the crosshair
-const GLOW_MS = 450;    // a hit star glows this long after the bolt arrives
+const GLOW_MS = 450;
+const BOLT_NEAR_PX = 9;   // bolt width where it leaves
+const BOLT_FAR_PX = 1;    // bolt width at the crosshair    // a hit star glows this long after the bolt arrives
 const TAP_DEG = 3;      // aim moving less than this during a press is a tap: one star only
 
 fetch("/api/ping")
@@ -224,19 +226,34 @@ function drawSky() {
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
 
-  // a tap's bolt, from the bottom-right corner to the crosshair
-  ctx.strokeStyle = "#ffd9a0";
-  ctx.lineWidth = 2;
-  ctx.lineCap = "round";
+  // a tap's bolt: a streak flying away from the bottom-right toward the crosshair,
+  // fat near you and thin far away, slowing as it recedes
+  const ease = (x) => 1 - (1 - x) * (1 - x);
+  const sx = w * 0.8, sy = h;                // where it leaves
+  const cx = w / 2, cy = h / 2;              // the crosshair, the far end
+  const dx = cx - sx, dy = cy - sy;
+  const len = Math.hypot(dx, dy);
+  const nx = -dy / len, ny = dx / len;       // sideways, for the width
+  const widthAt = (e) => (BOLT_NEAR_PX * (1 - e) + BOLT_FAR_PX * e) / 2;
   for (const b of bolts) {
     const p = (now - b.t0) / FLY_MS;
-    const head = Math.min(1, p);
-    const tail = Math.max(0, p - 0.35);
-    if (tail >= 1) continue;
+    const he = ease(Math.min(1, p));
+    const tp = Math.min(1, Math.max(0, p - 0.4));
+    if (tp >= 1) continue;
+    const te = ease(tp);
+    const hx = sx + dx * he, hy = sy + dy * he, hw = widthAt(he);
+    const tx = sx + dx * te, ty = sy + dy * te, tw = widthAt(te);
+    const g = ctx.createLinearGradient(tx, ty, hx, hy);
+    g.addColorStop(0, "rgba(255,217,160,0)");
+    g.addColorStop(1, "rgba(255,240,210,1)");
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.moveTo(w - (w / 2) * tail, h - (h / 2) * tail);
-    ctx.lineTo(w - (w / 2) * head, h - (h / 2) * head);
-    ctx.stroke();
+    ctx.moveTo(tx + nx * tw, ty + ny * tw);
+    ctx.lineTo(hx + nx * hw, hy + ny * hw);
+    ctx.lineTo(hx - nx * hw, hy - ny * hw);
+    ctx.lineTo(tx - nx * tw, ty - ny * tw);
+    ctx.closePath();
+    ctx.fill();
   }
 
   // the beam circle, once the press has moved enough to look like a sweep
