@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalog, lookAll, inBeam, sweep } from "../public/sky.js";
+import { parseCatalog, lookAll, inBeam, sweep, nearestInBeam } from "../public/sky.js";
 import { direction } from "../public/pointing.js";
 import { propagate } from "../public/satellite/propagation.js";
 
@@ -93,4 +93,12 @@ test("an empty path or an empty sky hits nothing", () => {
 test("every listed satellite carries its place in the list", () => {
   const r = lookAll(parseCatalog(catalog), epoch, 21.3069, -157.8583, "CALSPHERE 2");
   for (const s of [...r.visible, r.watched]) assert.ok(s.i === 0 || s.i === 1, "index " + s.i);
+});
+
+test("nearestInBeam takes only the closest star to the middle, and none when nothing is inside", () => {
+  const aim = direction(100, 40);
+  const list = [sat(1, 101, 40), sat(2, 100, 40.5), sat(3, 100, 60)];
+  assert.equal(nearestInBeam(list, aim, 5).i, 2);
+  assert.equal(nearestInBeam([sat(3, 100, 60)], aim, 5), null);
+  assert.equal(nearestInBeam([], aim, 5), null);
 });

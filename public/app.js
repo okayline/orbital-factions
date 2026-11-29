@@ -1,5 +1,5 @@
 import { pointing, bearingSpread, spread, worldToDevice, toScreen } from "./pointing.js";
-import { parseCatalog, lookAll, inBeam } from "./sky.js";
+import { parseCatalog, lookAll, inBeam, nearestInBeam } from "./sky.js";
 import { direction } from "./pointing.js";
 
 const ping = document.getElementById("status");
@@ -9,6 +9,7 @@ const out = document.getElementById("out");
 const fire = document.getElementById("fire");
 
 const BEAM_DEG = 3;     // full width of the cone
+const TAP_DEG = 1;      // aim moving less than this during a press is a tap: one star only
 
 fetch("/api/ping")
   .then((r) => r.json())
@@ -28,6 +29,8 @@ let nearest = null;   // the dot closest to the middle of the screen
 let firing = false;   // the button is held
 let trail = [];       // where the beam pointed during the current press (world vectors)
 let shotHit = new Set();   // satellites the current or last press touched
+let startAim = null;  // where the current press began
+let moved = false;    // the aim has moved past TAP_DEG, so this press is a sweep
 let shotNew = 0;      // of those, how many were not painted before
 let painted = new Set();   // every satellite painted since this page opened (kept only in memory)
 
@@ -82,6 +85,8 @@ function refresh() {
 function startShot() {
   firing = true;
   trail = [];
+  startAim = null;
+  moved = false;
   shotHit = new Set();
   shotNew = 0;
   fire.textContent = "Firing...";
@@ -93,16 +98,30 @@ function endShot() {
   fire.textContent = "Hold to fire";
 }
 
+function take(s) {
+  if (shotHit.has(s.i)) return;
+  shotHit.add(s.i);
+  if (!painted.has(s.i)) { painted.add(s.i); shotNew++; }
+}
+
 function shoot() {
   if (!firing || !last) return;
   const aim = direction(last.az, last.el);
-  trail.push(aim);
-  for (const s of inBeam(sky.visible, aim, BEAM_DEG / 2)) {
-    if (!shotHit.has(s.i)) {
-      shotHit.add(s.i);
-      if (!painted.has(s.i)) { painted.add(s.i); shotNew++; }
-    }
+  if (!startAim) {
+    // First moment of the press: paint only the star nearest the center.
+    startAim = aim;
+    trail.push(aim);
+    const s = nearestInBeam(sky.visible, aim, BEAM_DEG / 2);
+    if (s) take(s);
+    return;
   }
+  if (!moved) {
+    const d = aim[0] * startAim[0] + aim[1] * startAim[1] + aim[2] * startAim[2];
+    if (d >= Math.cos((TAP_DEG * Math.PI) / 180)) return;
+    moved = true;
+  }
+  trail.push(aim);
+  for (const s of inBeam(sky.visible, aim, BEAM_DEG / 2)) take(s);
 }
 
 function drawSky() {
@@ -156,14 +175,17 @@ function drawSky() {
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
 
-  // the beam: a circle as wide as the cone
-  ctx.strokeStyle = firing ? "rgba(255,170,60,0.9)" : "rgba(159,208,255,0.5)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180), 0, Math.PI * 2);
-  ctx.stroke();
+  // the beam circle, only while the button is held
+  if (firing) {
+    ctx.strokeStyle = "rgba(255,170,60,0.9)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180), 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
   ctx.strokeStyle = "rgba(159,208,255,0.6)";
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(w / 2 - 8, h / 2); ctx.lineTo(w / 2 + 8, h / 2);
   ctx.moveTo(w / 2, h / 2 - 8); ctx.lineTo(w / 2, h / 2 + 8);

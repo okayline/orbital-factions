@@ -59,6 +59,17 @@ export function inBeam(visible, aim, halfDeg) {
   return visible.filter((s) => s.dir[0] * aim[0] + s.dir[1] * aim[1] + s.dir[2] * aim[2] >= c);
 }
 
+// The one satellite closest to the middle of the cone, or null if none is inside it.
+export function nearestInBeam(visible, aim, halfDeg) {
+  let best = null;
+  let bestDot = Math.cos((halfDeg * Math.PI) / 180);
+  for (const s of visible) {
+    const d = s.dir[0] * aim[0] + s.dir[1] * aim[1] + s.dir[2] * aim[2];
+    if (d >= bestDot) { bestDot = d; best = s; }
+  }
+  return best;
+}
+
 // Every satellite the cone touches along a path of aim vectors, as a set of their `i`.
 export function sweep(visible, aims, halfDeg) {
   const hit = new Set();
