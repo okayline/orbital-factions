@@ -10,11 +10,13 @@ const fire = document.getElementById("fire");
 
 const BEAM_DEG = 2;     // full width of the cone
 const SHOW_DEG = 1.5;   // aim moving this much during a press shows the circle and line (sweep settings are unchanged)
-const FLY_MS = 250;     // a tap's bolt takes this long to reach the crosshair
+const FLY_MS = 1000;    // a tap's bolt takes this long to fly out
+const HIT_MS = 1550;    // the result (star lights up, or nothing) shows this long after the tap, once the bolt is out of sight
+const VANISH = 0.85;    // the bolt fades out of sight at this fraction of the way to the crosshair
 const GLOW_MS = 450;
-const BOLT_NEAR_PX = 9;   // bolt width where it leaves
+const BOLT_NEAR_PX = 22;  // bolt width where it leaves
 const BOLT_FAR_PX = 1;    // thinnest the bolt gets
-const BOLT_DEPTH = 6;     // how fast it narrows: the crosshair is this much further than where it leaves    // a hit star glows this long after the bolt arrives
+const BOLT_DEPTH = 10;    // how fast it narrows: the crosshair is this much further than where it leaves    // a hit star glows this long after the bolt arrives
 const TAP_DEG = 3;      // aim moving less than this during a press is a tap: one star only
 
 fetch("/api/ping")
@@ -182,7 +184,7 @@ function drawSky() {
   nearest = null;
   if (!last) return;
   const now = performance.now();
-  bolts = bolts.filter((b) => now - b.t0 < FLY_MS + GLOW_MS);
+  bolts = bolts.filter((b) => now - b.t0 < HIT_MS + GLOW_MS);
 
   const focal = (h / 2) / Math.tan((30 * Math.PI) / 180); // 60 degrees top to bottom
   let best = null;
@@ -213,11 +215,11 @@ function drawSky() {
     const y = h / 2 - p.y;
     if (x < -4 || x > w + 4 || y < -4 || y > h + 4) continue;
     const b = bolts.find((q) => q.star && q.star.i === s.i);
-    const arrived = !b || now - b.t0 >= FLY_MS;
+    const arrived = !b || now - b.t0 >= HIT_MS;
     const isPainted = painted.has(s.i) && arrived;
     if (isPainted && b) {
       // the hit star lights up, then settles to orange
-      const age = (now - b.t0 - FLY_MS) / GLOW_MS;
+      const age = (now - b.t0 - HIT_MS) / GLOW_MS;
       ctx.fillStyle = "rgba(255,225,160," + (0.9 * (1 - age)).toFixed(2) + ")";
       ctx.beginPath();
       ctx.arc(x, y, 3 + 9 * age, 0, Math.PI * 2);
@@ -239,11 +241,11 @@ function drawSky() {
   const widthAt = (e) => Math.max(BOLT_FAR_PX, BOLT_NEAR_PX / (1 + BOLT_DEPTH * e)) / 2;
   for (const b of bolts) {
     const p = (now - b.t0) / FLY_MS;
-    const he = ease(Math.min(1, p));
+    const he = ease(Math.min(1, p)) * VANISH;
     const tp = Math.min(1, Math.max(0, p - 0.4));
     if (tp >= 1) continue;
-    const te = ease(tp);
-    const hx = sx + dx * he, hy = sy + dy * he, hw = widthAt(he);
+    const te = ease(tp) * VANISH;
+    const hx = sx + dx * he, hy = sy + dy * he, hw = widthAt(he) * 0.15;  // the front comes to a point
     const tx = sx + dx * te, ty = sy + dy * te, tw = widthAt(te);
     const g = ctx.createLinearGradient(tx, ty, hx, hy);
     g.addColorStop(0, "rgba(255,217,160,0)");
