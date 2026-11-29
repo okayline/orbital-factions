@@ -1,9 +1,10 @@
 import { pointing, bearingSpread, spread, worldToDevice, toScreen } from "./pointing.js";
 import { parseCatalog, lookAll, inBeam, nearestInBeam } from "./sky.js";
 import { direction } from "./pointing.js";
+import { FACTIONS, css, shade, lighten } from "./factions.js";
 
 const ping = document.getElementById("status");
-const button = document.getElementById("start");
+const pick = document.getElementById("pick");
 const canvas = document.getElementById("sky");
 const out = document.getElementById("out");
 const fire = document.getElementById("fire");
@@ -43,7 +44,8 @@ let moved = false;    // the aim has moved past TAP_DEG, so this press is a swee
 let bolts = [];       // taps still animating: { t0, star (the hit star or null) }
 let seen = false;     // the circle and line are showing for the current press
 let shotNew = 0;      // of those, how many were not painted before
-let painted = new Set();   // every satellite painted since this page opened (kept only in memory)
+let faction = null;   // the faction picked this visit (index into FACTIONS), kept only in memory
+let painted = new Map();   // satellite number -> the faction that painted it, since this page opened (kept only in memory)
 
 function onOrientation(e) {
   if (e.alpha === null || e.beta === null || e.gamma === null) return;
@@ -113,7 +115,7 @@ function endShot() {
 function take(s) {
   if (shotHit.has(s.i)) return;
   shotHit.add(s.i);
-  if (!painted.has(s.i)) { painted.add(s.i); shotNew++; }
+  if (painted.get(s.i) !== faction) { painted.set(s.i, faction); shotNew++; }
 }
 
 // One pixel of the screen, as an angle: how close a tap must be to a star's dot.
@@ -149,8 +151,9 @@ function shoot() {
 }
 
 // A satellite's mark: a dot for low orbits, a plus for mid, a small open square for geostationary.
-function mark(ctx, cls, x, y, isPainted) {
-  ctx.fillStyle = isPainted ? "#ffa83c" : "#cfe3ff";
+function mark(ctx, cls, x, y, owner) {
+  const isPainted = owner !== undefined;
+  ctx.fillStyle = isPainted ? css(FACTIONS[owner].rgb) : "#cfe3ff";
   ctx.strokeStyle = ctx.fillStyle;
   if (cls === "geo") {
     const n = isPainted ? 8 : 5;
@@ -191,7 +194,7 @@ function drawSky() {
   let bestDepth = 0;
   // every line the beam has swept, fixed to the sky
   if (strokes.length || (firing && seen)) {
-    ctx.strokeStyle = "#593c15"; // solid, so lines that cross make one flat area
+    ctx.strokeStyle = css(shade(FACTIONS[faction].rgb, 0.35)); // solid, so lines that cross make one flat area
     ctx.lineWidth = 2 * focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -216,16 +219,16 @@ function drawSky() {
     if (x < -4 || x > w + 4 || y < -4 || y > h + 4) continue;
     const b = bolts.find((q) => q.star && q.star.i === s.i);
     const arrived = !b || now - b.t0 >= HIT_MS;
-    const isPainted = painted.has(s.i) && arrived;
-    if (isPainted && b) {
-      // the hit star lights up, then settles to orange
+    const owner = arrived ? painted.get(s.i) : undefined;
+    if (owner !== undefined && b) {
+      // the hit star lights up, then settles to its faction color
       const age = (now - b.t0 - HIT_MS) / GLOW_MS;
-      ctx.fillStyle = "rgba(255,225,160," + (0.9 * (1 - age)).toFixed(2) + ")";
+      ctx.fillStyle = css(lighten(FACTIONS[owner].rgb, 0.6), (0.9 * (1 - age)).toFixed(2));
       ctx.beginPath();
       ctx.arc(x, y, 3 + 9 * age, 0, Math.PI * 2);
       ctx.fill();
     }
-    mark(ctx, s.cls, x, y, isPainted);
+    mark(ctx, s.cls, x, y, owner);
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
 
@@ -248,8 +251,9 @@ function drawSky() {
     const hx = sx + dx * he, hy = sy + dy * he, hw = widthAt(he) * 0.15;  // the front comes to a point
     const tx = sx + dx * te, ty = sy + dy * te, tw = widthAt(te);
     const g = ctx.createLinearGradient(tx, ty, hx, hy);
-    g.addColorStop(0, "rgba(255,217,160,0)");
-    g.addColorStop(1, "rgba(255,240,210,1)");
+    const boltRgb = lighten(FACTIONS[faction].rgb, 0.5);
+    g.addColorStop(0, css(boltRgb, 0));
+    g.addColorStop(1, css(boltRgb));
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(tx + nx * tw, ty + ny * tw);
@@ -262,7 +266,7 @@ function drawSky() {
 
   // the beam circle, once the press has moved enough to look like a sweep
   if (firing && seen) {
-    ctx.strokeStyle = "rgba(255,170,60,0.9)";
+    ctx.strokeStyle = css(FACTIONS[faction].rgb, 0.9);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(w / 2, h / 2, focal * Math.tan((BEAM_DEG / 2 * Math.PI) / 180), 0, Math.PI * 2);
@@ -307,7 +311,7 @@ function draw() {
     if (nearest) {
       lines.push("nearest the center: " + nearest.s.name + "   (bearing " + f(nearest.s.az) + "°, height " + f(nearest.s.el) + "°, " + f(nearest.off) + "° off center)");
     }
-    lines.push("", "BEAM (" + BEAM_DEG + "° wide)");
+    lines.push("", "BEAM (" + BEAM_DEG + "° wide)   faction: " + FACTIONS[faction].name);
     lines.push("this shot: " + shotHit.size + " hit, " + shotNew + " newly painted   |   painted so far: " + painted.size);
     if (sky.watched) {
       const w = sky.watched;
@@ -316,12 +320,14 @@ function draw() {
       lines.push("ISS: not in the list");
     }
   }
-  lines.push("", "Your location and direction stay on this page and are not saved.");
+  lines.push("", "Your location, direction and faction stay on this page and are not saved.");
   out.textContent = lines.join("\n");
 }
 
-button.addEventListener("click", async () => {
-  button.hidden = true;
+async function start(i) {
+  faction = i;
+  fire.style.background = css(FACTIONS[i].rgb);
+  pick.hidden = true;
   canvas.hidden = false;
   fire.hidden = false;
   try {
@@ -350,6 +356,16 @@ button.addEventListener("click", async () => {
   requestAnimationFrame(frame);
   await loadCatalog();
   refresh();
+}
+
+FACTIONS.forEach((f, i) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "faction";
+  b.textContent = f.name;
+  b.style.background = css(f.rgb);
+  b.addEventListener("click", () => start(i));
+  pick.appendChild(b);
 });
 
 fire.addEventListener("pointerdown", (e) => { fire.setPointerCapture(e.pointerId); startShot(); });

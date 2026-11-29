@@ -41,6 +41,9 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
+  #pick { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+  #pick[hidden] { display: none; }
+  #pick button { min-width: 10rem; }
   canvas {
     width: 100%;
     max-width: 24rem;
@@ -64,7 +67,7 @@
 <body>
   <h1>Orbital Factions</h1>
   <p id="status">Checking the Worker...</p>
-  <button id="start" type="button">Start sensors</button>
+  <div id="pick"><p>Pick your faction</p></div>
   <canvas id="sky" hidden></canvas>
   <button id="fire" type="button" hidden>Hold to fire</button>
   <pre id="out"></pre>
