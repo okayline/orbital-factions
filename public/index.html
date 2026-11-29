@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbital Factions</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #05070d;
+    color: #cfe3ff;
+    font-family: system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    text-align: center;
+  }
+  h1 { font-size: 1.6rem; margin: 0; }
+  p { margin: 0; opacity: 0.75; }
+</style>
+</head>
+<body>
+  <h1>Orbital Factions</h1>
+  <p id="status">Checking the Worker...</p>
+<script>
+  var line = document.getElementById("status");
+  fetch("/api/ping")
+    .then(function (r) { return r.json(); })
+    .then(function (d) { line.textContent = d.ok ? "Worker: ok" : "Worker: unexpected answer"; })
+    .catch(function () { line.textContent = "Worker: not reachable"; });
+</script>
+</body>
+</html>
