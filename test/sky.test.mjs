@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCatalog, lookAll, inBeam, sweep, nearestInBeam } from "../public/sky.js";
+import { parseCatalog, lookAll, inBeam, sweep, nearestInBeam, orbitClass } from "../public/sky.js";
 import { direction } from "../public/pointing.js";
 import { propagate } from "../public/satellite/propagation.js";
 
@@ -101,4 +101,14 @@ test("nearestInBeam takes only the closest star to the middle, and none when not
   assert.equal(nearestInBeam(list, aim, 5).i, 2);
   assert.equal(nearestInBeam([sat(3, 100, 60)], aim, 5), null);
   assert.equal(nearestInBeam([], aim, 5), null);
+});
+
+test("orbits sort by how long a lap takes: low, mid and geostationary", () => {
+  const issLine1 = "1 25544U 98067A   26332.79850729  .00010000  00000+0  18000-3 0  9990";
+  const entry = (name, mm) => name + "\n" + issLine1 + "\n2 25544  51.6400 120.0000 0005000 100.0000 260.0000 " + mm + " 10000\n";
+  const list = parseCatalog(
+    entry("LOW", "15.50000000") + entry("GPS-LIKE", " 2.00570000") + entry("GEO-LIKE", " 1.00270000") + entry("GTO-LIKE", " 2.25000000")
+  );
+  assert.deepEqual(list.map((e) => e.cls), ["low", "mid", "geo", "mid"]);
+  assert.equal(orbitClass(list[2].rec), "geo");
 });

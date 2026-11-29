@@ -3,6 +3,15 @@ import { propagate, gstime } from "./satellite/propagation.js";
 import { eciToEcf, ecfToLookAngles, degreesToRadians, radiansToDegrees } from "./satellite/transforms.js";
 import { direction } from "./pointing.js";
 
+// How high a satellite orbits, from the time it takes to go round once:
+// low up to about 2,000 km (under 128 minutes), geo about 35,786 km (one lap a day), mid is everything between and beyond.
+export function orbitClass(rec) {
+  const minutes = (2 * Math.PI) / rec.no;
+  if (minutes < 128) return "low";
+  if (minutes >= 1380 && minutes <= 1500) return "geo";
+  return "mid";
+}
+
 // The orbit list is name, line 1, line 2 for each satellite. Anything else is skipped.
 export function parseCatalog(text) {
   const lines = text.split("\n");
@@ -13,7 +22,8 @@ export function parseCatalog(text) {
     const l2 = lines[i + 2];
     if (l1.startsWith("1 ") && l2.startsWith("2 ")) {
       try {
-        out.push({ name: lines[i].trim(), rec: twoline2satrec(l1.trimEnd(), l2.trimEnd()) });
+        const rec = twoline2satrec(l1.trimEnd(), l2.trimEnd());
+        out.push({ name: lines[i].trim(), rec, cls: orbitClass(rec) });
       } catch (e) {
         // a bad entry is skipped
       }
@@ -45,7 +55,7 @@ export function lookAll(entries, date, latDeg, lonDeg, watchName) {
     const isWatched = watchName !== undefined && e.name === watchName;
     if (el > 0 || isWatched) {
       const az = (radiansToDegrees(look.azimuth) + 360) % 360;
-      const item = { i, name: e.name, az, el, range: look.rangeSat, dir: direction(az, el) };
+      const item = { i, name: e.name, cls: e.cls, az, el, range: look.rangeSat, dir: direction(az, el) };
       if (el > 0) visible.push(item);
       if (isWatched) watched = item;
     }

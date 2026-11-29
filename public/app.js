@@ -143,6 +143,26 @@ function shoot() {
   for (const s of inBeam(sky.visible, aim, BEAM_DEG / 2)) take(s);
 }
 
+// A satellite's mark: a dot for low orbits, a plus for mid, a bigger square for geostationary.
+function mark(ctx, cls, x, y, isPainted) {
+  ctx.fillStyle = isPainted ? "#ffa83c" : "#cfe3ff";
+  ctx.strokeStyle = ctx.fillStyle;
+  if (cls === "geo") {
+    const n = isPainted ? 9 : 6;
+    ctx.fillRect(x - n / 2, y - n / 2, n, n);
+  } else if (cls === "mid") {
+    const r = isPainted ? 5 : 3.5;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x - r, y); ctx.lineTo(x + r, y);
+    ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+    ctx.stroke();
+  } else {
+    const n = isPainted ? 5 : 2.5;
+    ctx.fillRect(x - n / 2, y - n / 2, n, n);
+  }
+}
+
 function drawSky() {
   const ctx = canvas.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
@@ -190,21 +210,16 @@ function drawSky() {
     if (x < -4 || x > w + 4 || y < -4 || y > h + 4) continue;
     const b = bolts.find((q) => q.star && q.star.i === s.i);
     const arrived = !b || now - b.t0 >= FLY_MS;
-    if (painted.has(s.i) && arrived) {
-      if (b) {
-        // the hit star lights up, then settles to orange
-        const age = (now - b.t0 - FLY_MS) / GLOW_MS;
-        ctx.fillStyle = "rgba(255,225,160," + (0.9 * (1 - age)).toFixed(2) + ")";
-        ctx.beginPath();
-        ctx.arc(x, y, 3 + 9 * age, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = "#ffa83c";
-      ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
-    } else {
-      ctx.fillStyle = "#cfe3ff";
-      ctx.fillRect(x - 1.25, y - 1.25, 2.5, 2.5);
+    const isPainted = painted.has(s.i) && arrived;
+    if (isPainted && b) {
+      // the hit star lights up, then settles to orange
+      const age = (now - b.t0 - FLY_MS) / GLOW_MS;
+      ctx.fillStyle = "rgba(255,225,160," + (0.9 * (1 - age)).toFixed(2) + ")";
+      ctx.beginPath();
+      ctx.arc(x, y, 3 + 9 * age, 0, Math.PI * 2);
+      ctx.fill();
     }
+    mark(ctx, s.cls, x, y, isPainted);
   }
   if (best) nearest = { s: best, off: (Math.acos(Math.min(1, bestDepth)) * 180) / Math.PI };
 
