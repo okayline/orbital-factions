@@ -143,13 +143,14 @@ function shoot() {
   for (const s of inBeam(sky.visible, aim, BEAM_DEG / 2)) take(s);
 }
 
-// A satellite's mark: a dot for low orbits, a plus for mid, a bigger square for geostationary.
+// A satellite's mark: a dot for low orbits, a plus for mid, a small open square for geostationary.
 function mark(ctx, cls, x, y, isPainted) {
   ctx.fillStyle = isPainted ? "#ffa83c" : "#cfe3ff";
   ctx.strokeStyle = ctx.fillStyle;
   if (cls === "geo") {
-    const n = isPainted ? 9 : 6;
-    ctx.fillRect(x - n / 2, y - n / 2, n, n);
+    const n = isPainted ? 8 : 5;
+    ctx.lineWidth = isPainted ? 2 : 1;
+    ctx.strokeRect(x - n / 2, y - n / 2, n, n);
   } else if (cls === "mid") {
     const r = isPainted ? 5 : 3.5;
     ctx.lineWidth = 1.5;
