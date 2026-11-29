@@ -6,3 +6,7 @@ compatibility_date = "2026-11-01"
 directory = "./public"
 binding = "ASSETS"
 run_worker_first = true
+
+[[kv_namespaces]]
+binding = "ORBITS"
+id = "08b58fb38ff84af6bfb28cec36e56308"
