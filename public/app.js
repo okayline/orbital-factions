@@ -13,7 +13,8 @@ const SHOW_DEG = 1.5;   // aim moving this much during a press shows the circle 
 const FLY_MS = 250;     // a tap's bolt takes this long to reach the crosshair
 const GLOW_MS = 450;
 const BOLT_NEAR_PX = 9;   // bolt width where it leaves
-const BOLT_FAR_PX = 1;    // bolt width at the crosshair    // a hit star glows this long after the bolt arrives
+const BOLT_FAR_PX = 1;    // thinnest the bolt gets
+const BOLT_DEPTH = 6;     // how fast it narrows: the crosshair is this much further than where it leaves    // a hit star glows this long after the bolt arrives
 const TAP_DEG = 3;      // aim moving less than this during a press is a tap: one star only
 
 fetch("/api/ping")
@@ -234,7 +235,8 @@ function drawSky() {
   const dx = cx - sx, dy = cy - sy;
   const len = Math.hypot(dx, dy);
   const nx = -dy / len, ny = dx / len;       // sideways, for the width
-  const widthAt = (e) => (BOLT_NEAR_PX * (1 - e) + BOLT_FAR_PX * e) / 2;
+  // perspective: the further along, the further away, so the narrower (width goes as 1 over distance)
+  const widthAt = (e) => Math.max(BOLT_FAR_PX, BOLT_NEAR_PX / (1 + BOLT_DEPTH * e)) / 2;
   for (const b of bolts) {
     const p = (now - b.t0) / FLY_MS;
     const he = ease(Math.min(1, p));
